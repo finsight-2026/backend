@@ -1,0 +1,32 @@
+[
+  {
+    "title": "긴급복지 주거지원",
+    "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00000917&wlfareInfoReldBztpCd=01",
+    "updatedOn": "2026-03-30"
+  },
+  {
+    "title": "한부모가족 아동양육비 지원",
+    "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00001068&wlfareInfoReldBztpCd=01",
+    "updatedOn": "2026-07-30"
+  },
+  {
+    "title": "긴급복지 연료비 및 전기요금",
+    "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00001162&wlfareInfoReldBztpCd=01",
+    "updatedOn": "2026-03-31"
+  },
+  {
+    "title": "긴급복지 의료지원",
+    "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00003179&wlfareInfoReldBztpCd=01",
+    "updatedOn": "2026-03-30"
+  },
+  {
+    "title": "긴급복지 생계지원",
+    "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00003180&wlfareInfoReldBztpCd=01",
+    "updatedOn": "2026-03-30"
+  },
+  {
+    "title": "재난적의료비 지원 사업",
+    "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00003247&wlfareInfoReldBztpCd=01",
+    "updatedOn": "2026-04-06"
+  }
+]

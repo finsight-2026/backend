@@ -28,6 +28,41 @@ class NewsCandidatesTest {
 
     @Test
     @Transactional
+    void morningEditionSchedulesOnceAndRetainsThePublishedRevisionInHistory() {
+        var date = java.time.LocalDate.now(NewsEditorial.KST).plusDays(1);
+        var morning = date.atTime(7, 0).atZone(NewsEditorial.KST).toOffsetDateTime();
+        var source = "https://www.hankyung.com/article/993456";
+        var type = kr.finsight.diagnosis.YfsiScoring.Pressure.DEBT;
+        db.sql("INSERT INTO admin_account(id,email,name,status) VALUES(gen_random_uuid(),'editor@example.test','편집자','INVITED')").update();
+        var candidates = org.mockito.Mockito.mock(NewsCandidates.class);
+        var suggestions = org.mockito.Mockito.mock(NewsDraftSuggestions.class);
+        var item = new NewsCandidates.Candidate(source, "제목", OffsetDateTime.now().minusHours(1), morning, "한국경제", "자료 본문");
+        org.mockito.Mockito.when(candidates.inbox()).thenReturn(new NewsCandidates.Inbox(List.of(item),
+                new NewsCandidates.Collection("COMPLETED",1,null,morning,1,null), List.of()));
+        org.mockito.Mockito.when(suggestions.suggest(source)).thenReturn(
+                new NewsDraftSuggestions.Suggestion("제목","요약","관련 이유","작은 행동",List.of(type)));
+        var editorial = new NewsEditorial(db,json,org.mockito.Mockito.mock(kr.finsight.notification.DiscordOutbox.class),
+                org.mockito.Mockito.mock(kr.finsight.media.MediaStore.class));
+        var worker = new MorningNewsEdition(candidates,suggestions,editorial,db,transactions);
+        worker.prepare(morning);
+        worker.prepare(morning.plusMinutes(1));
+        org.mockito.Mockito.verify(suggestions).suggest(source);
+        var entry = editorial.editionHistory(1).stream().filter(r -> r.date().equals(date)).findFirst().orElseThrow();
+        assertEquals("SCHEDULED", entry.status());
+        assertEquals("SCHEDULED", entry.preparation());
+        var scheduled = editorial.lookup(entry.articleId(),entry.revision());
+        assertEquals(morning.plusHours(1).toInstant(), scheduled.startsAt().toInstant());
+        var due = new NewsEditorial.Due(entry.articleId(),entry.revision());
+        assertNull(editorial.processPublication(due));
+        db.sql("UPDATE news_revision SET starts_at=now()-interval '1 minute' WHERE article_id=:id")
+                .param("id",entry.articleId()).update();
+        assertEquals("PUBLISHED", editorial.processPublication(due).article().status());
+        assertEquals("PUBLISHED", editorial.editionHistory(1).stream()
+                .filter(r -> r.date().equals(date)).findFirst().orElseThrow().status());
+    }
+
+    @Test
+    @Transactional
     void morningCollectionValidatesTimeAndSourceAndKeepsCandidatesOutOfEditorialUntilSelected() throws Exception {
         var time = OffsetDateTime.parse("2026-11-09T07:00:00+09:00");
         var file = files.resolve("candidates.json");

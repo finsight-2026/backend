@@ -7,6 +7,7 @@ import java.util.UUID;
 import kr.finsight.content.EditorialPage;
 import kr.finsight.diagnosis.YfsiScoring;
 import kr.finsight.news.NewsEditorial;
+import kr.finsight.news.NewsDraftSuggestions;
 import kr.finsight.news.NewsCandidates;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
@@ -26,12 +27,15 @@ class AdminNewsController {
     private final AdminAuth auth;
     private final NewsEditorial news;
     private final NewsCandidates candidates;
+    private final NewsDraftSuggestions suggestions;
     private final AdminMutationJournal journal;
 
-    AdminNewsController(AdminAuth auth, NewsEditorial news, NewsCandidates candidates, AdminMutationJournal journal) {
+    AdminNewsController(AdminAuth auth, NewsEditorial news, NewsCandidates candidates,
+                        NewsDraftSuggestions suggestions, AdminMutationJournal journal) {
         this.auth = auth;
         this.news = news;
         this.candidates = candidates;
+        this.suggestions = suggestions;
         this.journal = journal;
     }
 
@@ -39,7 +43,26 @@ class AdminNewsController {
     ResponseEntity<NewsCandidates.Inbox> candidates(@CookieValue(name = AdminAuthController.SESSION_COOKIE,
             required = false) String token) {
         require(token, "OPERATOR", "SUPER_ADMIN");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-News-Draft-Suggestions", Boolean.toString(suggestions.enabled())).body(candidates.inbox());
+    }
+
+    @PostMapping("/news/candidates/collect")
+    ResponseEntity<NewsCandidates.Inbox> collect(
+            @CookieValue(name = AdminAuthController.SESSION_COOKIE, required = false) String token) {
+        require(token, "OPERATOR", "SUPER_ADMIN");
+        candidates.collectNow();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(candidates.inbox());
+    }
+
+    record SuggestionRequest(String sourceUrl) {}
+
+    @PostMapping("/news/candidates/suggestion")
+    ResponseEntity<NewsDraftSuggestions.Suggestion> suggest(
+            @CookieValue(name = AdminAuthController.SESSION_COOKIE, required = false) String token,
+            @RequestBody SuggestionRequest request) {
+        require(token, "OPERATOR");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(suggestions.suggest(request.sourceUrl()));
     }
 
     @GetMapping("/news")
@@ -58,6 +81,14 @@ class AdminNewsController {
         require(token, "OPERATOR", "SUPER_ADMIN");
         var filter = new EditorialPage.Filter(status == null ? null : status.name(), q, authorId, from, to, type);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(news.page(filter, page, size));
+    }
+
+    @GetMapping("/news/edition-history")
+    ResponseEntity<List<NewsEditorial.HistoryItem>> editionHistory(
+            @CookieValue(name = AdminAuthController.SESSION_COOKIE, required = false) String token,
+            @RequestParam(defaultValue = "1") int page) {
+        require(token, "OPERATOR", "SUPER_ADMIN");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(news.editionHistory(page));
     }
 
     @GetMapping("/news/{id}")
