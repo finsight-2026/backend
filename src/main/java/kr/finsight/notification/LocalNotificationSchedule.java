@@ -154,7 +154,7 @@ public class LocalNotificationSchedule {
                     WHERE e.edition_date=:day AND e.assigned_at<=:morning AND e.type=ANY(r.types)
                     AND (NOT EXISTS (SELECT 1 FROM latest) OR e.type=(SELECT representative_type FROM latest))
                     AND r.status='PUBLISHED' AND r.starts_at>=:dayStart AND r.starts_at<=:morning
-                    AND r.updated_at<=:morning
+                    AND (r.updated_at<=:morning OR r.scheduled_by IS NOT NULL)
                     AND (r.ends_at IS NULL OR r.ends_at>:now)
                 )
                 """).param("user", user).param("day", now.toLocalDate()).param("dayStart", morning.minusHours(8))

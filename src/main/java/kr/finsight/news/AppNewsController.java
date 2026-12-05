@@ -110,7 +110,7 @@ class AppNewsController {
                 )
                 SELECT * FROM deduplicated ORDER BY slot,article_published_at DESC,id LIMIT 3
                 """).param("viewer", UUID.fromString(jwt.getSubject())).param("today", today).param("edition", edition, java.sql.Types.DATE)
-                .query((row, index) -> new Article(row.getObject("id", UUID.class), row.getString("title"), "한국경제",
+                .query((row, index) -> new Article(row.getObject("id", UUID.class), row.getString("title"), NewsSourceLink.parse(row.getString("source_url")).name(),
                         row.getString("source_url"), row.getString("summary"), row.getString("body"),
                         row.getString("reason"), row.getString("action"), row.getObject("article_published_at", OffsetDateTime.class),
                         row.getObject("edition_date", LocalDate.class), row.getInt("revision"), row.getBoolean("has_image"),

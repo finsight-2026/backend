@@ -1,5 +1,6 @@
 package kr.finsight.admin;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import kr.finsight.news.NewsEditorial;
@@ -39,5 +40,10 @@ class NewsPublicationJob {
                 LOG.warn("뉴스 예약 처리 실패 {} 버전 {} ({})", due.articleId(), due.revision(), failure.getClass().getSimpleName());
             }
         }
+    }
+
+    @Scheduled(cron = "15 * * * * *", zone = "Asia/Seoul")
+    void announceEdition() {
+        news.announcePublishedEdition(OffsetDateTime.now());
     }
 }

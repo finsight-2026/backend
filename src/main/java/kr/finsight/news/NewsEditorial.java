@@ -1,6 +1,5 @@
 package kr.finsight.news;
 
-import java.net.URI;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -83,6 +82,27 @@ public class NewsEditorial {
         this.discord = discord;
         this.json = json;
         this.media = media;
+    }
+
+    public record HistoryItem(LocalDate date, String preparation, String type, Integer slot, UUID articleId,
+                              Integer revision, String title, String status) {}
+
+    public List<HistoryItem> editionHistory(int page) {
+        if (page < 1) throw invalid();
+        return db.sql("""
+                WITH dates AS (
+                    SELECT edition_date FROM news_edition_item UNION SELECT edition_date FROM news_morning_run
+                    UNION SELECT collection_date FROM news_candidate_collection
+                    ORDER BY 1 DESC LIMIT 20 OFFSET :offset
+                )
+                SELECT d.edition_date AS date,coalesce(m.state,c.status) AS preparation,e.type,e.slot,
+                    e.article_id,e.article_revision AS revision,r.title,r.status
+                FROM dates d LEFT JOIN news_morning_run m USING (edition_date)
+                LEFT JOIN news_candidate_collection c ON c.collection_date=d.edition_date
+                LEFT JOIN news_edition_item e ON e.edition_date=d.edition_date
+                LEFT JOIN news_revision r ON r.article_id=e.article_id AND r.revision=e.article_revision
+                ORDER BY d.edition_date DESC,e.type,e.slot
+                """).param("offset", (page-1L)*20).query(HistoryItem.class).list();
     }
 
     public List<Article> list() {
@@ -315,9 +335,12 @@ public class NewsEditorial {
         }
         var actor = db.sql("""
                 SELECT a.id FROM news_revision n JOIN admin_account a ON a.id=n.scheduled_by
-                JOIN admin_role role ON role.admin_id=a.id AND role.role='SUPER_ADMIN'
-                WHERE n.article_id=:id AND n.revision=:revision AND a.status='ACTIVE' FOR SHARE OF a,role
-                """).param("id", id).param("revision", row.revision()).query(UUID.class).optional();
+                WHERE n.article_id=:id AND n.revision=:revision AND (
+                    (n.author_id=:system AND n.scheduled_by=:system) OR
+                    (a.status='ACTIVE' AND EXISTS (SELECT 1 FROM admin_role role WHERE role.admin_id=a.id
+                        AND role.role='SUPER_ADMIN' FOR SHARE)))
+                FOR SHARE OF a
+                """).param("system", MorningNewsEdition.ACTOR).param("id", id).param("revision", row.revision()).query(UUID.class).optional();
         if (actor.isEmpty()) {
             clearSchedule(id, row.revision());
             setStatus(id, row.revision(), "APPROVED", lastEditor(row));
@@ -326,11 +349,6 @@ public class NewsEditorial {
         media.requireNewsAttachment(actor.get(), id, row.mediaId());
         publish(row, actor.get());
         setStatus(id, row.revision(), "PUBLISHED", actor.get());
-        db.sql("""
-                SELECT DISTINCT edition_date FROM news_edition_item
-                WHERE article_id=:id AND article_revision=:revision AND edition_date>=:today
-                """).param("id", id).param("revision", row.revision()).param("today", now.atZoneSameInstant(KST).toLocalDate())
-                .query(LocalDate.class).list().forEach(this::announceCompleteEdition);
         return new Activation(actor.get(), get(id, row.revision()));
     }
 
@@ -377,7 +395,6 @@ public class NewsEditorial {
                 INSERT INTO news_edition_version(edition_date,type,version) VALUES (:date,:type,:version)
                 ON CONFLICT(edition_date,type) DO UPDATE SET version=excluded.version
                 """).param("date", date).param("type", type.name()).param("version", version + 1).update();
-        announceCompleteEdition(date);
         return new Edition(date, type.name(), slots, version + 1);
     }
 
@@ -397,21 +414,23 @@ public class NewsEditorial {
         return sql.param("type", type.name()).param("since", day.minusHours(72)).param("end", day.plusDays(1)).param("day", day);
     }
 
-    private void announceCompleteEdition(LocalDate date) {
+    @Transactional
+    public void announcePublishedEdition(OffsetDateTime timestamp) {
+        var now = timestamp.atZoneSameInstant(KST).toOffsetDateTime();
+        if (now.toLocalTime().isBefore(java.time.LocalTime.of(8, 0))) return;
         var selected = new java.util.EnumMap<YfsiScoring.Pressure, String>(YfsiScoring.Pressure.class);
-        var day = date.atStartOfDay(KST).toOffsetDateTime();
         db.sql("""
-                SELECT e.type,a.source_url FROM news_edition_item e JOIN news_article a ON a.id=e.article_id
+                SELECT DISTINCT ON (e.type) e.type,a.source_url
+                FROM news_edition_item e JOIN news_article a ON a.id=e.article_id
                 JOIN news_revision r ON r.article_id=a.id AND r.revision=e.article_revision AND r.revision=a.published_revision
-                WHERE e.edition_date=:date AND e.slot=1 AND r.status='PUBLISHED' AND e.type=ANY(r.types)
-                    AND r.article_published_at>=:since AND r.starts_at<:end
-                    AND (r.ends_at IS NULL OR (r.ends_at>:day AND r.ends_at>statement_timestamp()))
-                """).param("date", date).param("since", day.minusHours(72)).param("day", day).param("end", day.plusDays(1))
-                .query((row, index) -> {
+                WHERE e.edition_date=:date AND r.status='PUBLISHED' AND e.type=ANY(r.types)
+                    AND r.starts_at<=:now AND (r.ends_at IS NULL OR r.ends_at>:now)
+                ORDER BY e.type,e.slot
+                """).param("date", now.toLocalDate()).param("now", now).query((row, index) -> {
             selected.put(YfsiScoring.Pressure.valueOf(row.getString(1)), row.getString(2));
             return true;
         }).list();
-        if (selected.size() == YfsiScoring.Pressure.values().length) discord.newsSelected(date, selected);
+        if (!selected.isEmpty()) discord.newsSelected(now.toLocalDate(), selected);
     }
 
     private void lock(UUID id) {
@@ -434,18 +453,7 @@ public class NewsEditorial {
     }
 
     static String canonical(String value) {
-        if (value == null || value.length() > 300) throw invalid();
-        try {
-            var uri = URI.create(value.strip());
-            var host = uri.getHost();
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
-                    || !("hankyung.com".equalsIgnoreCase(host) || "www.hankyung.com".equalsIgnoreCase(host))
-                    || uri.getUserInfo() != null || uri.getPort() != -1
-                    || !uri.getPath().matches("/article/[0-9]+/?")) throw invalid();
-            return "https://www.hankyung.com" + uri.getPath().replaceFirst("/$", "");
-        } catch (IllegalArgumentException invalidUri) {
-            throw invalid();
-        }
+        return NewsSourceLink.parse(value).url();
     }
 
     private static void validate(Draft input) {
