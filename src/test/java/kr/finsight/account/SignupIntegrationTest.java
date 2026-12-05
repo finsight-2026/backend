@@ -1485,11 +1485,11 @@ class SignupIntegrationTest {
                 VALUES (:id,'news@example.test','fixture','test',decode('00','hex'),'ACTIVE')
                 """).param("id", editor).update();
         var now = java.time.OffsetDateTime.now();
-        var input = new kr.finsight.news.NewsEditorial.Draft("https://www.hankyung.com/article/123456?utm_source=test",
+        var input = new kr.finsight.news.NewsEditorial.Draft("https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=123456&menuNo=200690#top",
                 "테스트 기사", "요약", "본문", "관련 이유", "작은 행동", now.minusHours(1),
                 java.util.List.of(kr.finsight.diagnosis.YfsiScoring.Pressure.values()));
         var item = news.draft(editor, null, input);
-        assertEquals("https://www.hankyung.com/article/123456", item.sourceUrl());
+        assertEquals("https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=123456&menuNo=200690", item.sourceUrl());
         var path = "/api/v1/news";
         http.perform(get(path).header("Authorization", auth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.articles.length()").value(0));
@@ -1507,19 +1507,21 @@ class SignupIntegrationTest {
                 .andExpect(jsonPath("$.articles.length()").value(0));
         var date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
         var types = kr.finsight.diagnosis.YfsiScoring.Pressure.values();
-        var selected = new java.util.EnumMap<kr.finsight.diagnosis.YfsiScoring.Pressure, String>(
-                kr.finsight.diagnosis.YfsiScoring.Pressure.class);
-        for (var type : types) {
+        news.edition(date, types[0], java.util.List.of(newsSlot(item)), news.editionOptions(date, types[0]).version());
+        var zone = java.time.ZoneId.of("Asia/Seoul");
+        news.announcePublishedEdition(date.atTime(7, 59).atZone(zone).toOffsetDateTime());
+        org.mockito.Mockito.verify(discord, org.mockito.Mockito.never())
+                .newsSelected(org.mockito.ArgumentMatchers.eq(date), org.mockito.ArgumentMatchers.anyMap());
+        var announcementTime = java.time.OffsetDateTime.now(zone);
+        var cutoff = date.atTime(8, 0).atZone(zone).toOffsetDateTime();
+        news.announcePublishedEdition(announcementTime.isBefore(cutoff) ? cutoff : announcementTime);
+        org.mockito.Mockito.verify(discord).newsSelected(date, java.util.Map.of(types[0], item.sourceUrl()));
+        for (var type : java.util.Arrays.copyOfRange(types, 1, types.length)) {
             news.edition(date, type, java.util.List.of(newsSlot(item)), news.editionOptions(date, type).version());
-            selected.put(type, item.sourceUrl());
-            if (selected.size() < types.length) {
-                org.mockito.Mockito.verify(discord, org.mockito.Mockito.never())
-                        .newsSelected(org.mockito.ArgumentMatchers.eq(date), org.mockito.ArgumentMatchers.anyMap());
-            }
         }
-        org.mockito.Mockito.verify(discord).newsSelected(date, selected);
         http.perform(get(path).header("Authorization", auth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.articles[0].title").value("테스트 기사"))
+                .andExpect(jsonPath("$.articles[0].source").value("한국은행"))
                 .andExpect(jsonPath("$.articles[0].reason").doesNotExist());
         http.perform(get(path).param("edition", date.toString()).header("Authorization", auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.articles[0].editionDate").value(date.toString()));

@@ -14,7 +14,15 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 interface NewsCandidateSource {
-    record Item(String sourceUrl, String title, OffsetDateTime articlePublishedAt) {}
+    record Item(String sourceUrl, String title, OffsetDateTime articlePublishedAt, String facts) {
+        Item(String sourceUrl, String title, OffsetDateTime articlePublishedAt) {
+            this(sourceUrl, title, articlePublishedAt, null);
+        }
+    }
+    record Snapshot(List<Item> items, boolean partial) {}
+    default Optional<Snapshot> snapshot(OffsetDateTime now) throws IOException {
+        return read().map(items -> new Snapshot(items, false));
+    }
     Optional<List<Item>> read() throws IOException;
 }
 

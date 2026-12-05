@@ -80,10 +80,11 @@ public class DiscordOutbox {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void newsSelected(java.time.LocalDate date, Map<kr.finsight.diagnosis.YfsiScoring.Pressure, String> links) {
-        if (!destinations.containsKey(Event.NEWS)) return;
+        if (!destinations.containsKey(Event.NEWS) || links.isEmpty()) return;
         var content = new StringBuilder("[오늘의 뉴스 선정 완료]\n");
         for (var type : kr.finsight.diagnosis.YfsiScoring.Pressure.values()) {
-            content.append("\n- ").append(type.badge).append(':').append(links.get(type));
+            var link = links.get(type);
+            if (link != null) content.append("\n- ").append(type.badge).append(':').append(link);
         }
         var id = UUID.nameUUIDFromBytes(("news-edition:" + date).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         enqueue(Event.NEWS, id, content.toString());

@@ -204,6 +204,12 @@ class DiscordDeliveryTest {
                     - 고정비압박형:https://www.hankyung.com/article/103
                     - 미래불안형:https://www.hankyung.com/article/104
                     - 부양부담형:https://www.hankyung.com/article/105"""), messages);
+            var partialDate = date.plusDays(1);
+            outbox.newsSelected(partialDate, java.util.Map.of(types[0], links.get(types[0])));
+            outbox.newsSelected(partialDate, links);
+            var partialId = UUID.nameUUIDFromBytes(("news-edition:" + partialDate).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals("[오늘의 뉴스 선정 완료]\n\n- 부채부담형:https://www.hankyung.com/article/100",
+                    content("NEWS", partialId));
             status.setRollbackOnly();
         });
     }

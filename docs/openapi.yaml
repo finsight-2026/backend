@@ -1348,29 +1348,51 @@ paths:
       responses:
         '200': {description: 선택 버전과 현재 공개 버전 정보}
         '404': {description: 종류·ID·버전에 해당하는 콘텐츠가 없음}
+  /api/v1/admin/news/edition-history:
+    get:
+      summary: 편성일별 수집·편성 결과와 기사 버전 조회
+      description: OPERATOR 또는 SUPER_ADMIN이 최신 날짜부터 20일 단위로 조회한다.
+      parameters:
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+      responses:
+        '200': {description: 날짜·편성 결과·유형·슬롯·기사 ID·버전·제목·기사 상태 목록}
   /api/v1/admin/news/candidates:
     get:
-      summary: 한국경제 수집 후보와 당일 수집 결과 조회
+      summary: 공공자료 수집 후보와 당일 수집 결과 조회
       description: OPERATOR 또는 SUPER_ADMIN 권한이 필요하다. 최근 72시간의 미작성 후보 최대 30개를 최신순으로 반환한다.
       responses:
         '200':
           description: 후보 목록과 당일 수집 상태
+          headers:
+            X-News-Draft-Suggestions:
+              schema: {type: string, enum: ['true', 'false']}
           content:
             application/json:
-              schema:
+              schema: &news_candidate_inbox
                 type: object
-                required: [items]
+                required: [items, welfareReferences]
                 properties:
                   items:
                     type: array
                     items:
                       type: object
-                      required: [sourceUrl, title, articlePublishedAt, collectedAt]
+                      required: [sourceUrl, title, articlePublishedAt, collectedAt, source]
                       properties:
                         sourceUrl: {type: string, format: uri}
+                        source: {type: string}
+                        facts: {type: [string, 'null']}
                         title: {type: string}
                         articlePublishedAt: {type: string, format: date-time}
                         collectedAt: {type: string, format: date-time}
+                  welfareReferences:
+                    type: array
+                    items:
+                      type: object
+                      required: [sourceUrl, title, updatedOn]
+                      properties:
+                        sourceUrl: {type: string, format: uri}
+                        title: {type: string}
+                        updatedOn: {type: string, format: date}
                   collection:
                     type: [object, 'null']
                     properties:
@@ -1379,9 +1401,61 @@ paths:
                       nextRunAt: {type: string, format: date-time}
                       completedAt: {type: string, format: date-time}
                       acceptedCount: {type: integer}
-                      errorCode: {type: string}
+                      errorCode: {type: [string, 'null']}
         '401': {description: 관리자 인증 필요}
         '403': {description: 뉴스 후보 조회 권한 없음}
+  /api/v1/admin/news/candidates/collect:
+    post:
+      summary: 지금 공공자료 후보 수집
+      description: OPERATOR 또는 SUPER_ADMIN 권한과 CSRF 검증이 필요하다.
+      responses:
+        '200':
+          description: 갱신된 후보 목록
+          content:
+            application/json:
+              schema: *news_candidate_inbox
+        '401': {description: 관리자 인증 필요}
+        '403': {description: 뉴스 후보 수집 권한 또는 CSRF 검증 실패}
+        '409': {description: 수집이 이미 진행 중}
+        '429': {description: 수집 재시도 시간 또는 당일 요청 한도 도달}
+        '503': {description: 후보 수집 설정 비활성}
+  /api/v1/admin/news/candidates/suggestion:
+    post:
+      summary: 수집한 공개 공공자료의 AI 편집 초안 생성
+      description: OPERATOR 권한과 CSRF 검증이 필요하다. 초안 생성 결과를 반환한다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceUrl]
+              properties:
+                sourceUrl: {type: string, format: uri}
+      responses:
+        '200':
+          description: 운영자가 검토할 편집 초안
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [title, summary, reason, action, types]
+                properties:
+                  title: {type: string, maxLength: 80}
+                  summary: {type: string, maxLength: 300}
+                  reason: {type: string, maxLength: 300}
+                  action: {type: string, maxLength: 200}
+                  types:
+                    type: array
+                    minItems: 1
+                    maxItems: 3
+                    items: {type: string}
+        '401': {description: 관리자 인증 필요}
+        '403': {description: 뉴스 작성 권한 또는 CSRF 검증 실패}
+        '404': {description: 공개 데이터 사실을 포함한 수집 후보가 없음}
+        '429': {description: 당일 생성 한도 도달}
+        '502': {description: AI 초안 생성 실패}
+        '503': {description: AI 초안 설정 비활성}
   /api/v1/admin/news/page:
     get:
       summary: 경제 뉴스 운영 목록 페이지
